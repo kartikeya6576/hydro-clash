@@ -103,6 +103,26 @@
   .kick{display:none;position:absolute;top:.5rem;right:.5rem;font-size:1.1rem;padding:.2rem .7rem;background:#fff;color:var(--muted);border:1px solid var(--line)}
   .slot.filled .kick{display:block}
 
+  /* Weather effects, sound button, practice and combo extras */
+  #fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:5}
+  #muteBtn{position:fixed;top:.3rem;right:.3rem;z-index:8;font-size:max(12px,.9rem);padding:.25rem .7rem;border-radius:.5rem;opacity:.6}
+  #splash .rule{padding:1.2rem}
+  #splash .rule i{font-size:3rem}
+  #splash .rule b{font-size:2rem;margin:.4rem 0}
+  #splash .rule p{font-size:1.5rem}
+  #splashTitle{font-size:2.8rem}
+  #count{font-size:6rem}
+  .practice{width:100%}
+  .pcard{padding:1.2rem;border-top:.6rem solid var(--c)}
+  .pcard>b{display:block;font-size:2rem;margin-bottom:.8rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .chips{display:flex;justify-content:center;gap:.6rem}
+  .chip{width:4rem;height:4rem;border-radius:1rem;background:#E6ECE8;display:flex;align-items:center;justify-content:center;font-size:2.2rem;filter:grayscale(1);opacity:.45;transition:all .2s}
+  .chip.done{filter:none;opacity:1;background:#BBEBD7}
+  .chip.pop{transform:scale(1.25)}
+  .pcard span{display:block;margin-top:.8rem;font-size:1.4rem;font-weight:800;color:var(--muted)}
+  .pop-up{position:absolute;bottom:35%;font-size:2.4rem;font-weight:900;animation:floatup .7s forwards;pointer-events:none}
+  @keyframes floatup{to{transform:translateY(-6rem);opacity:0}}
+
   #notice{position:fixed;left:0;right:0;bottom:0;background:var(--red-dark);color:#fff;padding:.8rem;text-align:center;font-weight:700;font-size:max(14px,1.2rem);display:none;z-index:9}
 </style>
 </head>
@@ -127,19 +147,20 @@
   </section>
 
   <section id="splash" class="screen overlay">
-    <h1>How to Play</h1>
-    <div id="count">10</div>
+    <h1 id="splashTitle">How to Play</h1>
+    <div id="count"></div>
     <div class="rules">
       <div class="card rule"><i>🟢</i><b>Stay in the Green</b><p>Keep Water, Nutrients, and pH (5.5–6.5) balanced.</p></div>
       <div class="card rule"><i>📱</i><b>Tap to Fix</b><p>Use your 4 phone buttons to counter drops &amp; spikes.</p></div>
-      <div class="card rule"><i>🌱</i><b>Grow Tallest</b><p>Healthy plants grow fast. Tallest tower in 60s wins!</p></div>
+      <div class="card rule"><i>🌱</i><b>Grow Tallest</b><p>Healthy plants grow fast. Tallest tower in 45s wins!</p></div>
     </div>
+    <div class="grid4 practice" id="practice"></div>
   </section>
 
   <section id="game" class="screen">
     <div class="topbar">
       <div id="banner" class="card"></div>
-      <div id="timer" class="card">60s</div>
+      <div id="timer" class="card">45s</div>
     </div>
     <div class="grid4 towers" id="towers"></div>
   </section>
@@ -154,10 +175,12 @@
   </section>
 </div>
 <div id="admin">
-  <button id="skipBtn" class="secondary">⏭ Skip countdown</button>
+  <button id="skipBtn" class="secondary">⏭ Skip practice</button>
   <button id="endBtn" class="secondary">⏹ End round</button>
   <button id="lobbyBtn" class="secondary">↩ Lobby</button>
 </div>
+<canvas id="fx"></canvas>
+<button id="muteBtn" class="secondary">🔊 Sound on</button>
 <div id="notice"></div>
 
 <script src="https://www.gstatic.com/firebasejs/13.3.0/firebase-app-compat.js"></script>
@@ -179,13 +202,15 @@ const firebaseConfig = {
 /* ===================================================================== */
 
 /* ---------- Game tuning (change these to make it easier or harder) ---------- */
-const SPLASH_SECONDS = 10;
-const ROUND_SECONDS = 60;
-const CRISIS_EVERY = 12;      // seconds between crisis events
-const CRISIS_LASTS = 5;       // seconds each crisis lasts
+const PRACTICE_SECONDS = 25;  // how-to-play practice (ends early once everyone has tried all 4)
+const ROUND_SECONDS = 45;
+const EVENT_TIMES = [6, 15, 24, 33];  // seconds into the round
+const EVENT_LASTS = 6;
+const STREAK_AFTER = 5;       // seconds fully green before the streak bonus
+const STREAK_BONUS = 1.25;
 const GROW_OPTIMAL = 1.5;     // cm per second with all 3 stats green
 const GROW_PARTIAL = 0.25;    // cm per second with exactly 2 green
-const MAX_CM = ROUND_SECONDS * GROW_OPTIMAL;
+const MAX_CM = 95;            // top of the tower
 const DRIFT = { w: -2.2, n: -1.8, p: 0.07 };     // change per second
 const TAP   = { w: 6, n: 6, up: 0.2, down: -0.2 }; // change per phone tap
 const STATS = [
@@ -193,12 +218,13 @@ const STATS = [
   { key: "n", label: "🧪 Nutrients", min: 0, max: 100, lo: 40,  hi: 70,  fmt: v => Math.round(v) + "%" },
   { key: "p", label: "⚗️ pH",        min: 4, max: 8,   lo: 5.5, hi: 6.5, fmt: v => v.toFixed(1) }
 ];
-const CRISES = [
-  { text: "🔥 Heatwave: Water dropping fast!",     key: "w", rate: -5 },
-  { text: "🦠 Algae Bloom: Nutrients draining!",   key: "n", rate: -5 },
-  { text: "🌧️ Acid Leak: pH dropping!",            key: "p", rate: -0.16 },
-  { text: "🧼 Hard Water: pH rising!",             key: "p", rate: 0.16 }
-];
+const CRISES = {
+  acid:  { text: "🌧️ ACID RAIN: pH dropping! Tap pH Up!",        key: "p", rate: -0.16 },
+  heat:  { text: "🔥 HEATWAVE: Water dropping fast!",            key: "w", rate: -5 },
+  algae: { text: "🦠 ALGAE BLOOM: Nutrients draining!",          key: "n", rate: -5 },
+  hard:  { text: "🧼 HARD WATER: pH rising! Tap pH Down!",       key: "p", rate: 0.16 },
+  sun:   { text: "☀️ SUNSHINE BOOST: Green plants grow 2x!",     bonus: 2 }
+};
 const SLOTS = ["p1", "p2", "p3", "p4"];
 const COLORS = { p1: "#2563EB", p2: "#7C3AED", p3: "#B45309", p4: "#BE185D" };
 
@@ -208,7 +234,9 @@ let db, room, code;
 let players = {}, presence = {};
 let phase = "lobby", roster = {}, sim = {}, seenTaps = {};
 let loop = null, phaseEnd = 0, lastTick = 0, serverOffset = 0;
-let crisis = null, crisisBag = [], nextCrisisAt = 0, phDir = 1, phFlipAt = 0;
+let crisis = null, crisisBag = [], eventIdx = 0, phDir = 1, phFlipAt = 0;
+let tried = {}, practiceEnding = false, lastSecond = -1;
+const BUTTONS = { w: "💧", n: "🧪", up: "⬆️", down: "⬇️" };
 const awaySince = {};
 
 function notice(msg) { const n = $("notice"); n.textContent = msg; n.style.display = msg ? "block" : "none"; }
@@ -220,6 +248,94 @@ function show(id) {
   $("admin").style.display = id === "splash" || id === "game" ? "flex" : "none";
   $("skipBtn").hidden = id !== "splash";
   $("endBtn").hidden = id !== "game";
+}
+
+/* ---------- Sound effects (generated in the browser, no files needed) ---------- */
+let audio = null, muted = false;
+function unlockAudio() {
+  try {
+    if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state === "suspended") audio.resume();
+  } catch (e) {}
+}
+function tone(freq, dur, type = "sine", vol = 0.15, delay = 0, slideTo) {
+  if (!audio || muted) return;
+  const t = audio.currentTime + delay, o = audio.createOscillator(), g = audio.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(freq, t);
+  if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g); g.connect(audio.destination);
+  o.start(t); o.stop(t + dur);
+}
+function hiss(dur, freq, vol) {                 // filtered noise: rain, wind
+  if (!audio || muted) return;
+  const buf = audio.createBuffer(1, audio.sampleRate * dur, audio.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.min(1, i / 8000, (d.length - i) / 8000);
+  const src = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain();
+  src.buffer = buf; f.type = "bandpass"; f.frequency.value = freq; g.gain.value = vol;
+  src.connect(f); f.connect(g); g.connect(audio.destination); src.start();
+}
+const sfx = {
+  join: () => { tone(520, .12); tone(780, .18, "sine", .15, .1); },
+  tap: () => tone(660, .08, "triangle", .08),
+  beep: () => tone(440, .15, "square", .08),
+  go: () => tone(880, .4, "square", .1),
+  tick: () => tone(1000, .06, "square", .06),
+  alarm: () => [0, .3, .6].forEach(d => tone(700, .25, "sawtooth", .08, d, 350)),
+  rain: () => hiss(EVENT_LASTS, 3000, .25),
+  wind: () => hiss(EVENT_LASTS, 500, .2),
+  sun: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, .25, "triangle", .12, i * .09)),
+  streak: () => { tone(880, .1); tone(1320, .2, "sine", .12, .08); },
+  win: () => [523, 523, 523, 659, 784, 659, 784, 1047].forEach((f, i) => tone(f, .28, "square", .08, i * .16))
+};
+document.addEventListener("pointerdown", unlockAudio);
+
+/* ---------- Weather effects (one lightweight canvas) ---------- */
+const fx = $("fx"), ctx = fx.getContext("2d");
+let fxType = null, parts = [], fxFrame = 0, fxLast = 0;
+function setFx(type) {
+  if (type === fxType) return;
+  fxType = type; parts = [];
+  cancelAnimationFrame(fxFrame);
+  fx.width = innerWidth; fx.height = innerHeight;
+  ctx.clearRect(0, 0, fx.width, fx.height);
+  if (!type) return;
+  const n = { acid: 130, heat: 40, algae: 45, hard: 70, sun: 40, confetti: 150 }[type];
+  for (let i = 0; i < n; i++) parts.push({ x: Math.random(), y: Math.random(), v: .6 + Math.random() * .8, r: Math.random() });
+  fxLast = performance.now();
+  fxFrame = requestAnimationFrame(drawFx);
+}
+function drawFx(now) {
+  const dt = Math.min(.05, (now - fxLast) / 1000), W = fx.width, H = fx.height, u = W / 1920;
+  fxLast = now;
+  ctx.clearRect(0, 0, W, H);
+  const tint = { acid: "rgba(132,204,22,.10)", heat: "rgba(249,115,22,.14)", algae: "rgba(22,101,52,.10)", sun: "rgba(250,204,21,.14)" }[fxType];
+  if (tint) { ctx.fillStyle = tint; ctx.fillRect(0, 0, W, H); }
+  const speed = { acid: 1.1, heat: -.25, algae: -.2, hard: .3, sun: .15, confetti: .3 }[fxType];
+  parts.forEach(q => {
+    q.y += speed * q.v * dt;
+    if (q.y > 1.05) q.y = -.05;
+    if (q.y < -.05) q.y = 1.05;
+    const x = q.x * W, y = q.y * H;
+    if (fxType === "acid") {
+      ctx.strokeStyle = "rgba(77,124,15,.65)"; ctx.lineWidth = 4 * u;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 8 * u, y + 34 * u); ctx.stroke();
+    } else if (fxType === "confetti") {
+      ctx.fillStyle = ["#10B981", "#2563EB", "#7C3AED", "#F59E0B", "#BE185D"][Math.floor(q.r * 5)];
+      ctx.fillRect(x + Math.sin(q.y * 20 + q.r * 9) * 20 * u, y, 12 * u, 18 * u);
+    } else {
+      ctx.fillStyle = { heat: "rgba(234,88,12,.5)", algae: "rgba(21,128,61,.45)", hard: "rgba(100,116,139,.5)", sun: "rgba(234,179,8,.7)" }[fxType];
+      ctx.beginPath(); ctx.arc(x + Math.sin(q.y * 25 + q.r * 9) * 12 * u, y, (4 + q.r * (fxType === "algae" ? 18 : 8)) * u, 0, 7); ctx.fill();
+    }
+  });
+  if (fxType === "acid" || fxType === "sun") {
+    ctx.font = 36 * u + "px system-ui"; ctx.fillStyle = "#000";
+    const icon = fxType === "acid" ? "🌧️" : "☀️";
+    [.03, .27, .52, .77].forEach((px, i) => ctx.fillText(icon, px * W + Math.sin(now / 700 + i) * 25 * u, 34 * u));
+  }
+  fxFrame = requestAnimationFrame(drawFx);
 }
 
 /* ---------- Build static DOM ---------- */
@@ -295,29 +411,69 @@ function startSplash() {
   roster = {};
   SLOTS.forEach(s => { if (players[s]) roster[s] = { uid: players[s].uid, name: players[s].name }; });
   seenTaps = {};
+  tried = {};
+  practiceEnding = false;
+  lastSecond = -1;
+  setFx(null);
   room.child("taps").remove();
   room.child("results").remove();
-  phaseEnd = performance.now() + SPLASH_SECONDS * 1000;
-  setPhase("splash", { roster, endsAt: Date.now() + serverOffset + SPLASH_SECONDS * 1000 });
-  $("count").textContent = SPLASH_SECONDS;
+  phaseEnd = performance.now() + PRACTICE_SECONDS * 1000;
+  setPhase("splash", { roster, event: null, ready: false, endsAt: Date.now() + serverOffset + PRACTICE_SECONDS * 1000 });
+  $("splashTitle").textContent = "How to Play: try all 4 buttons on your phone!";
+  $("practice").innerHTML = "";
+  SLOTS.forEach(s => {
+    const card = document.createElement("div");
+    card.className = "card pcard"; card.id = "prac-" + s;
+    card.style.setProperty("--c", COLORS[s]);
+    card.style.opacity = roster[s] ? 1 : .35;
+    card.innerHTML = `<b></b><div class="chips">${Object.keys(BUTTONS).map(k => `<div class="chip" data-b="${k}">${BUTTONS[k]}</div>`).join("")}</div><span></span>`;
+    card.querySelector("b").textContent = roster[s] ? displayName(s) : "Open slot";
+    card.querySelector("span").textContent = roster[s] ? "0/4 tried" : "";
+    $("practice").appendChild(card);
+    if (roster[s]) tried[s] = {};
+  });
   show("splash");
   loop = setInterval(() => {
     const left = Math.ceil((phaseEnd - performance.now()) / 1000);
+    if (!practiceEnding && left <= 3) beginCountdown();
     $("count").textContent = Math.max(left, 0);
+    if (practiceEnding && left !== lastSecond && left > 0) { lastSecond = left; sfx.beep(); }
     if (left <= 0) startRound();
   }, 100);
+}
+
+function beginCountdown() {
+  practiceEnding = true;
+  phaseEnd = Math.min(phaseEnd, performance.now() + 3000);
+  $("splashTitle").textContent = "Get ready…";
+  room.child("meta").update({ ready: true, endsAt: Date.now() + serverOffset + (phaseEnd - performance.now()) });
+}
+
+function practiceTap(s, k) {
+  if (!tried[s]) return;
+  tried[s][k] = true;
+  const card = $("prac-" + s), chip = card.querySelector(`[data-b="${k}"]`), n = Object.keys(tried[s]).length;
+  chip.classList.add("done", "pop");
+  setTimeout(() => chip.classList.remove("pop"), 150);
+  card.querySelector("span").textContent = n === 4 ? "✅ Ready!" : n + "/4 tried";
+  sfx.tap();
+  if (!practiceEnding && Object.values(tried).every(t => Object.keys(t).length === 4)) beginCountdown();
 }
 
 function startRound() {
   clearInterval(loop);
   sim = {};
-  SLOTS.forEach(s => { sim[s] = { w: 55, n: 55, p: 6.0, h: 0 }; });
+  SLOTS.forEach(s => { sim[s] = { w: 55, n: 55, p: 6.0, h: 0, streak: 0 }; });
   const now = performance.now();
   lastTick = now;
   phaseEnd = now + ROUND_SECONDS * 1000;
-  nextCrisisAt = CRISIS_EVERY;
+  eventIdx = 0;
   crisis = null;
-  crisisBag = CRISES.slice().sort(() => Math.random() - 0.5);
+  lastSecond = -1;
+  // Every round: acid rain, two other hazards and one sunshine bonus, in random order
+  const shuffle = a => a.sort(() => Math.random() - 0.5);
+  crisisBag = shuffle(["acid", "sun", ...shuffle(["heat", "algae", "hard"]).slice(0, 2)]);
+  sfx.go();
   phDir = Math.random() < 0.5 ? -1 : 1;
   phFlipAt = 7;
   setPhase("playing", { endsAt: Date.now() + serverOffset + ROUND_SECONDS * 1000 });
@@ -333,12 +489,18 @@ function tick() {
   const left = (phaseEnd - now) / 1000;
   const elapsed = ROUND_SECONDS - left;
 
-  // Crisis events (everyone gets the same one, so the race stays fair)
-  if (elapsed >= nextCrisisAt && left > 1) {
-    crisis = Object.assign({ until: elapsed + CRISIS_LASTS }, crisisBag.pop() || CRISES[0]);
-    nextCrisisAt += CRISIS_EVERY;
+  // Weather events (everyone gets the same one, so the race stays fair)
+  if (eventIdx < EVENT_TIMES.length && elapsed >= EVENT_TIMES[eventIdx]) {
+    const type = crisisBag[eventIdx++];
+    crisis = Object.assign({ type, until: elapsed + EVENT_LASTS }, CRISES[type]);
+    setFx(type);
+    if (type === "sun") sfx.sun();
+    else { sfx.alarm(); if (type === "acid") sfx.rain(); if (type === "heat") sfx.wind(); }
+    room.child("meta").update({ event: crisis.text });
   }
-  if (crisis && elapsed > crisis.until) crisis = null;
+  if (crisis && elapsed > crisis.until) { crisis = null; setFx(null); room.child("meta").update({ event: null }); }
+  const second = Math.ceil(left);
+  if (second <= 5 && second > 0 && second !== lastSecond) { lastSecond = second; sfx.tick(); }
   if (elapsed >= phFlipAt) { phDir *= -1; phFlipAt += 6 + Math.random() * 5; }
 
   Object.keys(roster).forEach(s => {
@@ -346,10 +508,15 @@ function tick() {
     x.w += DRIFT.w * dt;
     x.n += DRIFT.n * dt;
     x.p += DRIFT.p * phDir * dt;
-    if (crisis) x[crisis.key] += crisis.rate * dt;
+    if (crisis && crisis.key) x[crisis.key] += crisis.rate * dt;
     STATS.forEach(st => { x[st.key] = clamp(x[st.key], st.min, st.max); });
     const good = STATS.filter(st => inZone(x, st)).length;
-    x.h = Math.min(MAX_CM, x.h + (good === 3 ? GROW_OPTIMAL : good === 2 ? GROW_PARTIAL : 0) * dt);
+    const had = x.streak >= STREAK_AFTER;
+    x.streak = good === 3 ? x.streak + dt : 0;
+    const hot = x.streak >= STREAK_AFTER;
+    if (hot && !had) sfx.streak();
+    const boost = (hot ? STREAK_BONUS : 1) * (good === 3 && crisis && crisis.bonus ? crisis.bonus : 1);
+    x.h = Math.min(MAX_CM, x.h + (good === 3 ? GROW_OPTIMAL : good === 2 ? GROW_PARTIAL : 0) * boost * dt);
   });
 
   renderGame(left);
@@ -367,12 +534,14 @@ function renderGame(left) {
   $("timer").classList.toggle("low", left <= 10);
   const b = $("banner");
   b.textContent = crisis ? crisis.text : "✅ Systems stable. Keep every bar green!";
-  b.classList.toggle("alert", !!crisis);
+  b.classList.toggle("alert", !!crisis && !crisis.bonus);
+  const best = Math.max(0, ...Object.keys(roster).map(s => Math.floor(sim[s].h)));
 
   SLOTS.forEach(s => {
     const t = $("tower-" + s), active = !!roster[s];
     t.classList.toggle("empty", !active);
-    t.querySelector(".name").textContent = active ? displayName(s) : "Open slot";
+    const leader = active && best > 0 && Math.floor(sim[s].h) === best;
+    t.querySelector(".name").textContent = active ? (leader ? "👑 " : "") + displayName(s) : "Open slot";
     if (!active) { t.classList.remove("optimal"); return; }
     const x = sim[s];
     let good = 0;
@@ -385,7 +554,7 @@ function renderGame(left) {
       row.querySelector("em").textContent = st.fmt(x[st.key]) + (ok ? " ✓" : x[st.key] < st.lo ? " LOW" : " HIGH");
     });
     t.classList.toggle("optimal", good === 3);
-    t.querySelector(".badge").textContent = good === 3 ? "⚡ OPTIMAL GROWTH ZONE" : good === 2 ? "🐢 Growing slowly" : "⛔ Growth stalled";
+    t.querySelector(".badge").textContent = good === 3 ? (x.streak >= STREAK_AFTER ? "🔥 STREAK! BONUS GROWTH" : "⚡ OPTIMAL GROWTH ZONE") : good === 2 ? "🐢 Growing slowly" : "⛔ Growth stalled";
     t.querySelector(".height span").textContent = Math.floor(x.h);
     const pct = x.h / MAX_CM * 100;
     t.querySelector(".stem").style.height = pct + "%";
@@ -398,6 +567,9 @@ function renderGame(left) {
 
 function endRound() {
   clearInterval(loop);
+  setFx("confetti");
+  sfx.win();
+  room.child("meta").update({ event: null });
   const list = Object.keys(roster)
     .map(s => ({ s, name: displayName(s), h: Math.floor(sim[s].h) }))
     .sort((a, b) => b.h - a.h);
@@ -423,6 +595,7 @@ function endRound() {
 
 function toLobby() {
   clearInterval(loop);
+  setFx(null);
   roster = {};
   setPhase("lobby", { roster: null, endsAt: null });
   show("lobby");
@@ -432,6 +605,11 @@ function toLobby() {
 $("startBtn").onclick = startSplash;
 $("againBtn").onclick = startSplash;
 $("skipBtn").onclick = () => { if (phase === "splash") startRound(); };
+$("muteBtn").onclick = () => {
+  muted = !muted;
+  $("muteBtn").textContent = muted ? "🔇 Sound off" : "🔊 Sound on";
+  if (audio) muted ? audio.suspend() : audio.resume();
+};
 $("endBtn").onclick = () => { if (phase === "playing") endRound(); };
 $("lobbyBtn").onclick = toLobby;
 $("newGroupBtn").onclick = () => { room.child("players").remove(); room.child("results").remove(); toLobby(); };
@@ -441,6 +619,17 @@ $("newGroupBtn").onclick = () => { room.child("players").remove(); room.child("r
 function onTaps(all) {
   SLOTS.forEach(s => {
     const now = all[s] || {}, before = seenTaps[s] || {};
+    const pressed = Object.keys(BUTTONS).filter(k => (now[k] || 0) > (before[k] || 0));
+    if (phase === "splash") pressed.forEach(k => practiceTap(s, k));
+    if (phase === "playing" && roster[s] && pressed.length) {
+      sfx.tap();
+      const pop = document.createElement("div");
+      pop.className = "pop-up";
+      pop.textContent = "+" + BUTTONS[pressed[0]];
+      pop.style.left = 15 + Math.random() * 60 + "%";
+      $("tower-" + s).querySelector(".track").appendChild(pop);
+      setTimeout(() => pop.remove(), 700);
+    }
     if (phase === "playing" && roster[s]) {
       const d = k => Math.max(0, (now[k] || 0) - (before[k] || 0));
       const x = sim[s];
@@ -488,7 +677,7 @@ async function init() {
   setPhase("lobby", { hostOnline: true, roster: null, endsAt: null });
 
   const fail = err => notice("Database error: " + err.message + " (check your database rules)");
-  room.child("players").on("value", s => { players = s.val() || {}; if (phase === "lobby") renderLobby(); }, fail);
+  room.child("players").on("value", s => { const next = s.val() || {}; if (Object.keys(next).length > Object.keys(players).length) sfx.join(); players = next; if (phase === "lobby") renderLobby(); }, fail);
   room.child("presence").on("value", s => { presence = s.val() || {}; if (phase === "lobby") renderLobby(); }, fail);
   room.child("taps").on("value", s => onTaps(s.val() || {}), fail);
 

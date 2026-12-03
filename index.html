@@ -32,6 +32,8 @@
   .pad button i{font-style:normal;font-size:52px}
   .pad button.pressed{transform:scale(.95);background:#D1FAE5;border-color:#10B981}
   .hint{text-align:center;font-size:16px}
+  .hint.alert{background:var(--red);color:#fff;border-radius:10px;padding:8px;font-weight:800}
+  .pad button.tried{border-color:#10B981;background:#ECFDF5}
   #offline{position:fixed;top:0;left:0;right:0;background:var(--red);color:#fff;text-align:center;font-weight:700;padding:8px;display:none;z-index:9}
 </style>
 </head>
@@ -67,7 +69,7 @@
     <button data-a="up"><i>⬆️</i>pH Up</button>
     <button data-a="down"><i>⬇️</i>pH Down</button>
   </div>
-  <p class="hint">👀 Watch your tower on the projector</p>
+  <p class="hint" id="hint"></p>
 </section>
 
 <script src="https://www.gstatic.com/firebasejs/13.3.0/firebase-app-compat.js"></script>
@@ -102,7 +104,21 @@ const uid = store.get("hydroUid") || "u" + Math.random().toString(36).slice(2, 1
 store.set("hydroUid", uid);
 
 let db, room, slot = null, meta = {}, players = {}, results = {}, serverOffset = 0, connected = false;
-let listeners = [], wakeLock = null;
+let listeners = [], wakeLock = null, lastState = "", lastEvent = "", audio = null;
+
+// Short click sound for each button
+function blip(freq) {
+  try {
+    if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state === "suspended") audio.resume();
+    const t = audio.currentTime, o = audio.createOscillator(), g = audio.createGain();
+    o.frequency.value = freq;
+    g.gain.setValueAtTime(0.2, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
+    o.connect(g); g.connect(audio.destination);
+    o.start(t); o.stop(t + 0.1);
+  } catch (e) {}
+}
 
 function show(id) {
   document.querySelectorAll(".screen").forEach(el => el.classList.toggle("active", el.id === id));
@@ -203,20 +219,30 @@ function render() {
 
   if (meta.state === "lobby") wait("You're in! ✅", "Look for your name on the big screen.");
   else if (!inRound) wait("You're next! 🌱", "A round is in progress. Watch the projector. You'll play the next one.");
-  else if (meta.state === "splash") wait("Get Ready!", "Read the 3 rules on the projector.");
-  else if (meta.state === "playing") { show("play"); updateClock(); }
+  else if (meta.state === "splash" || meta.state === "playing") {
+    if (meta.state === "splash" && lastState !== "splash") document.querySelectorAll(".pad button").forEach(b => b.classList.remove("tried"));
+    if (meta.state === "playing") document.querySelectorAll(".pad button").forEach(b => b.classList.remove("tried"));
+    const event = meta.state === "playing" ? meta.event || "" : "";
+    if (event && event !== lastEvent && navigator.vibrate) navigator.vibrate([150, 80, 150]);
+    lastEvent = event;
+    $("hint").textContent = meta.state === "playing" ? event || "👀 Watch your tower on the projector"
+      : meta.ready ? "🚦 Get ready…" : "🧑‍🏫 PRACTICE: tap all 4 buttons!";
+    $("hint").classList.toggle("alert", !!event);
+    show("play");
+    updateClock();
+  }
   else if (meta.state === "results") {
     const r = results[slot];
     const place = r ? ["1st 🥇", "2nd 🥈", "3rd 🥉", "4th 🌱"][r.rank - 1] : "";
     wait(r ? "You placed " + place : "Time's up!", r ? "Your tower reached " + r.height + " cm. Stay here to play again." : "");
   }
+  lastState = meta.state;
 }
 
 function updateClock() {
   if (!meta.endsAt) return;
   const left = Math.max(0, Math.ceil((meta.endsAt - (Date.now() + serverOffset)) / 1000));
-  if (meta.state === "playing") $("playTime").textContent = left + "s";
-  if (meta.state === "splash" && $("waitTitle").textContent.startsWith("Get Ready")) $("waitTitle").textContent = "Get Ready! " + left;
+  $("playTime").textContent = left + "s";
 }
 setInterval(updateClock, 250);
 
@@ -226,7 +252,9 @@ function tap(btn) {
   clearTimeout(btn._t);
   btn._t = setTimeout(() => btn.classList.remove("pressed"), 120);
   if (navigator.vibrate) navigator.vibrate(15);
-  if (room && slot && meta.state === "playing") {
+  blip({ w: 520, n: 620, up: 820, down: 360 }[btn.dataset.a]);
+  if (meta.state === "splash") btn.classList.add("tried");
+  if (room && slot && (meta.state === "playing" || meta.state === "splash")) {
     room.child("taps/" + slot + "/" + btn.dataset.a).set(firebase.database.ServerValue.increment(1));
   }
 }
