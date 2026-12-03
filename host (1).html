@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hydro-Clash: Tower Race (Host)</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;700;800;900&display=swap" rel="stylesheet">
+<style>
+  :root{--bg:#F4F7F5;--card:#fff;--line:#DDE5E0;--ink:#0F1F18;--muted:#52645B;--green:#10B981;--green-dark:#047857;--red:#EF4444;--red-dark:#B91C1C}
+  *{box-sizing:border-box;margin:0;padding:0}
+  /* The whole screen is designed as 100rem x 56.25rem (16:9) and scales to any projector */
+  html{font-size:min(1vw,1.7778vh)}
+  body{font-family:Inter,system-ui,sans-serif;background:var(--bg);color:var(--ink);height:100vh;overflow:hidden;display:flex;justify-content:center;align-items:center}
+  #stage{width:100rem;height:56.25rem;position:relative}
+  .screen{position:absolute;inset:0;padding:2rem 2.5rem;display:none;flex-direction:column;gap:1.5rem}
+  .screen.active{display:flex}
+  h1{font-size:3rem;font-weight:900;letter-spacing:-.02em}
+  h1 span{color:var(--green-dark)}
+  .grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:1.5rem}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:1.2rem}
+  button{font:800 1.8rem Inter,system-ui,sans-serif;border:0;border-radius:1rem;padding:1.1rem 3rem;background:var(--green-dark);color:#fff;cursor:pointer;transition:transform .1s,opacity .2s}
+  button:active{transform:scale(.95)}
+  button:disabled{opacity:.35;cursor:default}
+  button.secondary{background:#fff;color:var(--ink);border:1px solid var(--line)}
+
+  /* Lobby */
+  .lobby-top{display:flex;gap:2rem;flex:1;min-height:0}
+  .join{flex:1;display:flex;flex-direction:column;justify-content:center;padding:2rem 3rem}
+  .join p{font-size:1.9rem;color:var(--muted);font-weight:700}
+  #code{font-size:11rem;font-weight:900;letter-spacing:.08em;line-height:1.1}
+  #joinUrl{font-size:1.4rem!important;word-break:break-all}
+  .qr{width:31rem;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.8rem}
+  .qr img{width:25rem;height:25rem}
+  .qr b{font-size:1.8rem}
+  .slot{height:10rem;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.4rem;transition:all .3s;border-top:.6rem solid var(--line)}
+  .slot b{font-size:2.2rem;max-width:95%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  .slot span{font-size:1.4rem;color:var(--muted);font-weight:700}
+  .slot.filled{border-color:var(--c);box-shadow:0 0 0 .25rem var(--c)}
+  .lobby-foot{display:flex;justify-content:space-between;align-items:center;font-size:1.6rem;font-weight:700;color:var(--muted)}
+
+  /* Game */
+  .topbar{display:flex;gap:1.5rem;align-items:stretch;height:6.5rem;flex:none}
+  #banner{flex:1;display:flex;align-items:center;justify-content:center;font-size:2.5rem;font-weight:800;color:var(--muted);transition:background .3s,color .3s;text-align:center}
+  #banner.alert{background:var(--red-dark);border-color:var(--red-dark);color:#fff}
+  #timer{width:14rem;display:flex;align-items:center;justify-content:center;font-size:4.2rem;font-weight:900;font-variant-numeric:tabular-nums}
+  #timer.low{color:var(--red-dark)}
+  .towers{flex:1;min-height:0;grid-template-rows:100%}
+  .tower{display:flex;flex-direction:column;padding:1rem 1.2rem;gap:.7rem;min-height:0;transition:box-shadow .3s,border-color .3s}
+  .tower.optimal{border-color:var(--green);box-shadow:0 0 0 .3rem var(--green),0 0 1.5rem rgba(16,185,129,.35)}
+  .tower.empty{opacity:.4}
+  .tower.empty .body{visibility:hidden}
+  .name{font-size:1.8rem;font-weight:800;text-align:center;border-bottom:.4rem solid var(--c);padding-bottom:.4rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .body{flex:1;display:flex;flex-direction:column;gap:.7rem;min-height:0}
+  .height{text-align:center;font-size:4.4rem;font-weight:900;line-height:1;font-variant-numeric:tabular-nums}
+  .height small{font-size:2rem;color:var(--muted)}
+  .badge{text-align:center;font-size:1.2rem;font-weight:800;color:var(--muted)}
+  .optimal .badge{color:var(--green-dark)}
+  .track{flex:1;min-height:0;position:relative;background:#EDF3EF;border-radius:1rem;overflow:hidden}
+  .pipe{position:absolute;left:50%;top:0;bottom:2.4rem;width:3.4rem;margin-left:-1.7rem;background:#fff;border:1px solid var(--line);border-bottom:0}
+  .tank{position:absolute;left:22%;right:22%;bottom:0;height:2.4rem;background:#BFDBFE;border-radius:.6rem .6rem 0 0}
+  .grow{position:absolute;left:0;right:0;top:3.6rem;bottom:2.4rem}
+  .stem{position:absolute;bottom:0;left:50%;width:.8rem;margin-left:-.4rem;height:0;background:var(--green);border-radius:.4rem;transition:height .25s linear}
+  .leaf{position:absolute;width:2.8rem;height:1.4rem;background:var(--green);transform:scale(0);transition:transform .35s}
+  .leaf.l{right:50%;margin-right:.3rem;border-radius:100% 0 100% 0;transform-origin:right center}
+  .leaf.r{left:50%;margin-left:.3rem;border-radius:0 100% 0 100%;transform-origin:left center}
+  .leaf.on{transform:scale(1)}
+  .tip{position:absolute;left:0;right:0;bottom:0;text-align:center;font-size:3rem;line-height:1;transition:bottom .25s linear}
+  .stat{flex:none}
+  .stat-head{display:flex;justify-content:space-between;font-size:1.25rem;font-weight:800;margin-bottom:.2rem}
+  .stat-head em{font-style:normal;color:var(--green-dark)}
+  .bad .stat-head em{color:var(--red-dark)}
+  .bar{height:1.5rem;background:#E6ECE8;border-radius:.5rem;position:relative;overflow:hidden}
+  .zone{position:absolute;top:0;bottom:0;background:#BBEBD7}
+  .fill{position:absolute;top:0;bottom:0;left:0;background:var(--green);border-radius:.5rem;transition:width .2s linear,background .2s}
+  .bad .fill{background:var(--red)}
+  /* edge marks keep the sweet spot visible even when the fill covers it */
+  .zone-edge{position:absolute;top:0;bottom:0;width:.2rem;margin-left:-.1rem;background:var(--ink);opacity:.55}
+
+  /* Splash */
+  .overlay{align-items:center;justify-content:center;text-align:center;gap:2rem}
+  #count{font-size:11rem;font-weight:900;line-height:1;color:var(--green-dark);font-variant-numeric:tabular-nums}
+  .rules{display:grid;grid-template-columns:repeat(3,1fr);gap:1.5rem;width:100%}
+  .rule{padding:2.5rem 2rem}
+  .rule i{font-style:normal;font-size:5rem;display:block}
+  .rule b{display:block;font-size:2.4rem;margin:1rem 0 .8rem}
+  .rule p{font-size:1.8rem;color:var(--muted);font-weight:700;line-height:1.35}
+
+  /* Podium */
+  #ranking{width:100%;align-items:end;flex:1;min-height:0}
+  .place{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.6rem;border-top:.8rem solid var(--c);animation:rise .5s both;padding:1rem;min-width:0}
+  .place i{font-style:normal;font-size:5.5rem}
+  .place b{font-size:2.4rem;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  .place strong{font-size:5rem;font-weight:900}
+  .place.first{box-shadow:0 0 0 .35rem var(--green)}
+  @keyframes rise{from{opacity:0;transform:translateY(3rem)}}
+  .actions{display:flex;gap:1.5rem}
+
+  /* Admin controls (laptop only): faint until the mouse is over them */
+  #admin{position:fixed;right:.5rem;bottom:.3rem;display:none;gap:.5rem;z-index:8;opacity:.35;transition:opacity .2s}
+  #admin:hover,#admin:focus-within{opacity:1}
+  #admin button{font-size:max(12px,.9rem);padding:.35rem .9rem;border-radius:.5rem}
+  .slot{position:relative}
+  .kick{display:none;position:absolute;top:.5rem;right:.5rem;font-size:1.1rem;padding:.2rem .7rem;background:#fff;color:var(--muted);border:1px solid var(--line)}
+  .slot.filled .kick{display:block}
+
+  #notice{position:fixed;left:0;right:0;bottom:0;background:var(--red-dark);color:#fff;padding:.8rem;text-align:center;font-weight:700;font-size:max(14px,1.2rem);display:none;z-index:9}
+</style>
+</head>
+<body>
+<div id="stage">
+
+  <section id="lobby" class="screen active">
+    <h1>🌱 Hydro-Clash: <span>Tower Race</span></h1>
+    <div class="lobby-top">
+      <div class="card join">
+        <p>Scan the QR code, or open the link and enter</p>
+        <div id="code">····</div>
+        <p id="joinUrl"></p>
+      </div>
+      <div class="card qr"><img id="qr" alt="QR code to join"><b>📱 Scan to join</b></div>
+    </div>
+    <div class="grid4" id="slots"></div>
+    <div class="lobby-foot">
+      <span id="lobbyMsg">Connecting…</span>
+      <button id="startBtn" disabled>▶ Start Game</button>
+    </div>
+  </section>
+
+  <section id="splash" class="screen overlay">
+    <h1>How to Play</h1>
+    <div id="count">10</div>
+    <div class="rules">
+      <div class="card rule"><i>🟢</i><b>Stay in the Green</b><p>Keep Water, Nutrients, and pH (5.5–6.5) balanced.</p></div>
+      <div class="card rule"><i>📱</i><b>Tap to Fix</b><p>Use your 4 phone buttons to counter drops &amp; spikes.</p></div>
+      <div class="card rule"><i>🌱</i><b>Grow Tallest</b><p>Healthy plants grow fast. Tallest tower in 60s wins!</p></div>
+    </div>
+  </section>
+
+  <section id="game" class="screen">
+    <div class="topbar">
+      <div id="banner" class="card"></div>
+      <div id="timer" class="card">60s</div>
+    </div>
+    <div class="grid4 towers" id="towers"></div>
+  </section>
+
+  <section id="results" class="screen overlay">
+    <h1>🏆 Final Tower Heights</h1>
+    <div class="grid4" id="ranking"></div>
+    <div class="actions">
+      <button id="againBtn">🔁 Play Again</button>
+      <button id="newGroupBtn" class="secondary">👋 New Group</button>
+    </div>
+  </section>
+</div>
+<div id="admin">
+  <button id="skipBtn" class="secondary">⏭ Skip countdown</button>
+  <button id="endBtn" class="secondary">⏹ End round</button>
+  <button id="lobbyBtn" class="secondary">↩ Lobby</button>
+</div>
+<div id="notice"></div>
+
+<script src="https://www.gstatic.com/firebasejs/13.3.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/13.3.0/firebase-database-compat.js"></script>
+<script>
+/* =====================================================================
+   🔥 PASTE YOUR FIREBASE CONFIG HERE (same values in index.html)
+   ===================================================================== */
+const firebaseConfig = {
+  apiKey: "AIzaSyAn4ar4r1d2FtUi-xRDsDBBGsw15YKDJtY",
+  authDomain: "hydroponic-26355.firebaseapp.com",
+  databaseURL: "https://hydroponic-26355-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "hydroponic-26355",
+  storageBucket: "hydroponic-26355.firebasestorage.app",
+  messagingSenderId: "98191156941",
+  appId: "1:98191156941:web:a20713ee1dd83fb1a52b84",
+  measurementId: "G-02TWER9108"
+};
+/* ===================================================================== */
+
+/* ---------- Game tuning (change these to make it easier or harder) ---------- */
+const SPLASH_SECONDS = 10;
+const ROUND_SECONDS = 60;
+const CRISIS_EVERY = 12;      // seconds between crisis events
+const CRISIS_LASTS = 5;       // seconds each crisis lasts
+const GROW_OPTIMAL = 1.5;     // cm per second with all 3 stats green
+const GROW_PARTIAL = 0.25;    // cm per second with exactly 2 green
+const MAX_CM = ROUND_SECONDS * GROW_OPTIMAL;
+const DRIFT = { w: -2.2, n: -1.8, p: 0.07 };     // change per second
+const TAP   = { w: 6, n: 6, up: 0.2, down: -0.2 }; // change per phone tap
+const STATS = [
+  { key: "w", label: "💧 Water",     min: 0, max: 100, lo: 40,  hi: 70,  fmt: v => Math.round(v) + "%" },
+  { key: "n", label: "🧪 Nutrients", min: 0, max: 100, lo: 40,  hi: 70,  fmt: v => Math.round(v) + "%" },
+  { key: "p", label: "⚗️ pH",        min: 4, max: 8,   lo: 5.5, hi: 6.5, fmt: v => v.toFixed(1) }
+];
+const CRISES = [
+  { text: "🔥 Heatwave: Water dropping fast!",     key: "w", rate: -5 },
+  { text: "🦠 Algae Bloom: Nutrients draining!",   key: "n", rate: -5 },
+  { text: "🌧️ Acid Leak: pH dropping!",            key: "p", rate: -0.16 },
+  { text: "🧼 Hard Water: pH rising!",             key: "p", rate: 0.16 }
+];
+const SLOTS = ["p1", "p2", "p3", "p4"];
+const COLORS = { p1: "#2563EB", p2: "#7C3AED", p3: "#B45309", p4: "#BE185D" };
+
+/* ---------- State ---------- */
+const $ = id => document.getElementById(id);
+let db, room, code;
+let players = {}, presence = {};
+let phase = "lobby", roster = {}, sim = {}, seenTaps = {};
+let loop = null, phaseEnd = 0, lastTick = 0, serverOffset = 0;
+let crisis = null, crisisBag = [], nextCrisisAt = 0, phDir = 1, phFlipAt = 0;
+const awaySince = {};
+
+function notice(msg) { const n = $("notice"); n.textContent = msg; n.style.display = msg ? "block" : "none"; }
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const displayName = s => (players[s] && players[s].name) || (roster[s] && roster[s].name) || "Player " + s[1];
+
+function show(id) {
+  document.querySelectorAll(".screen").forEach(el => el.classList.toggle("active", el.id === id));
+  $("admin").style.display = id === "splash" || id === "game" ? "flex" : "none";
+  $("skipBtn").hidden = id !== "splash";
+  $("endBtn").hidden = id !== "game";
+}
+
+/* ---------- Build static DOM ---------- */
+SLOTS.forEach(s => {
+  const slot = document.createElement("div");
+  slot.className = "card slot"; slot.id = "slot-" + s;
+  slot.style.setProperty("--c", COLORS[s]);
+  slot.innerHTML = `<b></b><span></span><button class="secondary kick" title="Remove player" aria-label="Remove player ${s[1]}">✕</button>`;
+  slot.querySelector(".kick").onclick = () => room.child("players/" + s).remove();
+  $("slots").appendChild(slot);
+
+  const t = document.createElement("div");
+  t.className = "card tower"; t.id = "tower-" + s;
+  t.style.setProperty("--c", COLORS[s]);
+  let leaves = "";
+  for (let i = 1; i <= 8; i++) leaves += `<div class="leaf ${i % 2 ? "l" : "r"}" data-at="${i * 11}" style="bottom:${i * 11}%"></div>`;
+  t.innerHTML = `
+    <div class="name"></div>
+    <div class="body">
+      <div class="height"><span>0</span> <small>cm</small></div>
+      <div class="badge"></div>
+      <div class="track">
+        <div class="pipe"></div><div class="tank"></div>
+        <div class="grow"><div class="stem"></div>${leaves}<div class="tip">🌱</div></div>
+      </div>
+      ${STATS.map(st => {
+        const lo = (st.lo - st.min) / (st.max - st.min) * 100, hi = (st.hi - st.min) / (st.max - st.min) * 100;
+        return `<div class="stat" data-k="${st.key}">
+          <div class="stat-head"><span>${st.label}</span><em></em></div>
+          <div class="bar"><div class="zone" style="left:${lo}%;width:${hi - lo}%"></div><div class="fill"></div>
+          <div class="zone-edge" style="left:${lo}%"></div><div class="zone-edge" style="left:${hi}%"></div></div>
+        </div>`;
+      }).join("")}
+    </div>`;
+  $("towers").appendChild(t);
+});
+
+/* ---------- Lobby ---------- */
+function renderLobby() {
+  let count = 0;
+  SLOTS.forEach(s => {
+    const el = $("slot-" + s), p = players[s];
+    el.classList.toggle("filled", !!p);
+    el.querySelector("b").textContent = p ? p.name : "Player " + s[1];
+    el.querySelector("span").textContent = !p ? "Waiting…" : presence[p.uid] ? "✅ Ready" : "📵 Reconnecting…";
+    if (p) count++;
+  });
+  $("lobbyMsg").textContent = count === 0 ? "Waiting for players to join…"
+    : count === 4 ? "Room full (4/4). Ready to grow!" : count + "/4 joined. Start whenever you like.";
+  $("startBtn").disabled = count === 0;
+}
+
+// In the lobby or on the podium, free a slot if its phone has been gone for 30s
+setInterval(() => {
+  if (phase !== "lobby" && phase !== "results") return;
+  SLOTS.forEach(s => {
+    const p = players[s];
+    if (!p || presence[p.uid]) { delete awaySince[s]; return; }
+    if (!awaySince[s]) awaySince[s] = Date.now();
+    else if (Date.now() - awaySince[s] > 30000) { delete awaySince[s]; room.child("players/" + s).remove(); }
+  });
+}, 2000);
+
+function setPhase(name, extra) {
+  phase = name;
+  room.child("meta").update(Object.assign({ state: name }, extra || {}));
+}
+
+/* ---------- Round flow ---------- */
+function startSplash() {
+  if (!SLOTS.some(s => players[s])) { toLobby(); return; }
+  clearInterval(loop);
+  roster = {};
+  SLOTS.forEach(s => { if (players[s]) roster[s] = { uid: players[s].uid, name: players[s].name }; });
+  seenTaps = {};
+  room.child("taps").remove();
+  room.child("results").remove();
+  phaseEnd = performance.now() + SPLASH_SECONDS * 1000;
+  setPhase("splash", { roster, endsAt: Date.now() + serverOffset + SPLASH_SECONDS * 1000 });
+  $("count").textContent = SPLASH_SECONDS;
+  show("splash");
+  loop = setInterval(() => {
+    const left = Math.ceil((phaseEnd - performance.now()) / 1000);
+    $("count").textContent = Math.max(left, 0);
+    if (left <= 0) startRound();
+  }, 100);
+}
+
+function startRound() {
+  clearInterval(loop);
+  sim = {};
+  SLOTS.forEach(s => { sim[s] = { w: 55, n: 55, p: 6.0, h: 0 }; });
+  const now = performance.now();
+  lastTick = now;
+  phaseEnd = now + ROUND_SECONDS * 1000;
+  nextCrisisAt = CRISIS_EVERY;
+  crisis = null;
+  crisisBag = CRISES.slice().sort(() => Math.random() - 0.5);
+  phDir = Math.random() < 0.5 ? -1 : 1;
+  phFlipAt = 7;
+  setPhase("playing", { endsAt: Date.now() + serverOffset + ROUND_SECONDS * 1000 });
+  show("game");
+  renderGame(ROUND_SECONDS);
+  loop = setInterval(tick, 100);
+}
+
+function tick() {
+  const now = Math.min(performance.now(), phaseEnd);
+  const dt = (now - lastTick) / 1000;
+  lastTick = now;
+  const left = (phaseEnd - now) / 1000;
+  const elapsed = ROUND_SECONDS - left;
+
+  // Crisis events (everyone gets the same one, so the race stays fair)
+  if (elapsed >= nextCrisisAt && left > 1) {
+    crisis = Object.assign({ until: elapsed + CRISIS_LASTS }, crisisBag.pop() || CRISES[0]);
+    nextCrisisAt += CRISIS_EVERY;
+  }
+  if (crisis && elapsed > crisis.until) crisis = null;
+  if (elapsed >= phFlipAt) { phDir *= -1; phFlipAt += 6 + Math.random() * 5; }
+
+  Object.keys(roster).forEach(s => {
+    const x = sim[s];
+    x.w += DRIFT.w * dt;
+    x.n += DRIFT.n * dt;
+    x.p += DRIFT.p * phDir * dt;
+    if (crisis) x[crisis.key] += crisis.rate * dt;
+    STATS.forEach(st => { x[st.key] = clamp(x[st.key], st.min, st.max); });
+    const good = STATS.filter(st => inZone(x, st)).length;
+    x.h = Math.min(MAX_CM, x.h + (good === 3 ? GROW_OPTIMAL : good === 2 ? GROW_PARTIAL : 0) * dt);
+  });
+
+  renderGame(left);
+  if (left <= 0) endRound();
+}
+
+// Round to what is displayed, so a bar that reads "5.5" counts as green
+function inZone(x, st) {
+  const v = st.key === "p" ? Math.round(x.p * 10) / 10 : Math.round(x[st.key]);
+  return v >= st.lo && v <= st.hi;
+}
+
+function renderGame(left) {
+  $("timer").textContent = Math.ceil(left) + "s";
+  $("timer").classList.toggle("low", left <= 10);
+  const b = $("banner");
+  b.textContent = crisis ? crisis.text : "✅ Systems stable. Keep every bar green!";
+  b.classList.toggle("alert", !!crisis);
+
+  SLOTS.forEach(s => {
+    const t = $("tower-" + s), active = !!roster[s];
+    t.classList.toggle("empty", !active);
+    t.querySelector(".name").textContent = active ? displayName(s) : "Open slot";
+    if (!active) { t.classList.remove("optimal"); return; }
+    const x = sim[s];
+    let good = 0;
+    STATS.forEach(st => {
+      const row = t.querySelector(`[data-k="${st.key}"]`);
+      const ok = inZone(x, st);
+      if (ok) good++;
+      row.classList.toggle("bad", !ok);
+      row.querySelector(".fill").style.width = (x[st.key] - st.min) / (st.max - st.min) * 100 + "%";
+      row.querySelector("em").textContent = st.fmt(x[st.key]) + (ok ? " ✓" : x[st.key] < st.lo ? " LOW" : " HIGH");
+    });
+    t.classList.toggle("optimal", good === 3);
+    t.querySelector(".badge").textContent = good === 3 ? "⚡ OPTIMAL GROWTH ZONE" : good === 2 ? "🐢 Growing slowly" : "⛔ Growth stalled";
+    t.querySelector(".height span").textContent = Math.floor(x.h);
+    const pct = x.h / MAX_CM * 100;
+    t.querySelector(".stem").style.height = pct + "%";
+    const tip = t.querySelector(".tip");
+    tip.style.bottom = pct + "%";
+    tip.textContent = x.h < 20 ? "🌱" : x.h < 45 ? "🌿" : x.h < 70 ? "🪴" : "🌻";
+    t.querySelectorAll(".leaf").forEach(l => l.classList.toggle("on", pct >= +l.dataset.at + 3));
+  });
+}
+
+function endRound() {
+  clearInterval(loop);
+  const list = Object.keys(roster)
+    .map(s => ({ s, name: displayName(s), h: Math.floor(sim[s].h) }))
+    .sort((a, b) => b.h - a.h);
+  const medals = ["🥇", "🥈", "🥉", "🌱"];
+  const results = {};
+  $("ranking").innerHTML = "";
+  list.forEach((r, i) => {
+    r.rank = i > 0 && r.h === list[i - 1].h ? list[i - 1].rank : i + 1;   // ties share a rank
+    results[r.s] = { height: r.h, rank: r.rank };
+    const el = document.createElement("div");
+    el.className = "card place" + (r.rank === 1 ? " first" : "");
+    el.style.setProperty("--c", COLORS[r.s]);
+    el.style.height = [100, 86, 74, 64][r.rank - 1] + "%";
+    el.style.animationDelay = i * 0.15 + "s";
+    el.innerHTML = `<i>${medals[r.rank - 1]}</i><b></b><strong>${r.h} cm</strong>`;
+    el.querySelector("b").textContent = r.name;
+    $("ranking").appendChild(el);
+  });
+  room.child("results").set(results);
+  setPhase("results");
+  show("results");
+}
+
+function toLobby() {
+  clearInterval(loop);
+  roster = {};
+  setPhase("lobby", { roster: null, endsAt: null });
+  show("lobby");
+  renderLobby();
+}
+
+$("startBtn").onclick = startSplash;
+$("againBtn").onclick = startSplash;
+$("skipBtn").onclick = () => { if (phase === "splash") startRound(); };
+$("endBtn").onclick = () => { if (phase === "playing") endRound(); };
+$("lobbyBtn").onclick = toLobby;
+$("newGroupBtn").onclick = () => { room.child("players").remove(); room.child("results").remove(); toLobby(); };
+
+/* ---------- Phone taps ---------- */
+// Phones keep a running count per button; the host applies only the new taps.
+function onTaps(all) {
+  SLOTS.forEach(s => {
+    const now = all[s] || {}, before = seenTaps[s] || {};
+    if (phase === "playing" && roster[s]) {
+      const d = k => Math.max(0, (now[k] || 0) - (before[k] || 0));
+      const x = sim[s];
+      x.w = clamp(x.w + d("w") * TAP.w, 0, 100);
+      x.n = clamp(x.n + d("n") * TAP.n, 0, 100);
+      x.p = clamp(x.p + d("up") * TAP.up + d("down") * TAP.down, 4, 8);
+    }
+    seenTaps[s] = Object.assign({}, now);
+  });
+}
+
+/* ---------- Connect and create the room ---------- */
+function randomCode() {
+  const A = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+  return Array.from({ length: 4 }, () => A[Math.floor(Math.random() * A.length)]).join("");
+}
+
+async function init() {
+  if (JSON.stringify(firebaseConfig).includes("PASTE_")) {
+    notice("Setup needed: paste your Firebase config at the top of the script in host.html and index.html.");
+    return;
+  }
+  if (typeof firebase === "undefined") { notice("Could not load Firebase. Check the internet connection and refresh."); return; }
+  firebase.initializeApp(firebaseConfig);
+  db = firebase.database();
+
+  // Keep the same room if this tab is refreshed
+  try { code = sessionStorage.getItem("hydroRoom"); } catch (e) {}
+  if (!code) {
+    do { code = randomCode(); } while ((await db.ref("rooms/" + code + "/meta").once("value")).exists());
+    try { sessionStorage.setItem("hydroRoom", code); } catch (e) {}
+  }
+  room = db.ref("rooms/" + code);
+
+  db.ref(".info/serverTimeOffset").on("value", s => { serverOffset = s.val() || 0; });
+  db.ref(".info/connected").on("value", s => {
+    if (s.val() !== true) { notice("Connecting to the game server…"); return; }
+    notice("");
+    room.child("meta/hostOnline").onDisconnect().set(false);
+    room.child("meta").update({ hostOnline: true });
+  });
+
+  room.child("taps").remove();
+  room.child("results").remove();
+  setPhase("lobby", { hostOnline: true, roster: null, endsAt: null });
+
+  const fail = err => notice("Database error: " + err.message + " (check your database rules)");
+  room.child("players").on("value", s => { players = s.val() || {}; if (phase === "lobby") renderLobby(); }, fail);
+  room.child("presence").on("value", s => { presence = s.val() || {}; if (phase === "lobby") renderLobby(); }, fail);
+  room.child("taps").on("value", s => onTaps(s.val() || {}), fail);
+
+  const url = new URL("index.html", location.href);
+  url.search = "?room=" + code; url.hash = "";
+  $("code").textContent = code;
+  $("joinUrl").textContent = url.host + url.pathname;
+  $("qr").src = "https://api.qrserver.com/v1/create-qr-code/?size=600x600&margin=12&data=" + encodeURIComponent(url.href);
+  if (location.protocol === "file:" || ["localhost", "127.0.0.1"].includes(location.hostname)) {
+    notice("Phones can't open a local file. Publish to GitHub Pages or Netlify, then open host.html from that web address.");
+  }
+}
+init().catch(e => notice("Startup error: " + e.message));
+</script>
+</body>
+</html>
