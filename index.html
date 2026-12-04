@@ -205,7 +205,7 @@ function render() {
   else if (!inRound) wait("You're next! 🌱", "A round is in progress. You'll play the next one.");
   else if (meta.state === "splash" || meta.state === "playing") {
     if (meta.state !== lastState) document.querySelectorAll(".pad button").forEach(b => b.classList.remove("tried"));
-    const ev = meta.state === "playing" ? meta.event || "" : "";
+    const ev = meta.state === "playing" || meta.trial ? meta.event || "" : "";
     if (ev && ev !== lastEvent) {
       if (navigator.vibrate) navigator.vibrate([150, 80, 150]);
       meta.ek === "meteor" ? tone(900, .6, "sawtooth", .2, 300) : tone(200, .5, "sawtooth", .15, 120);
@@ -233,15 +233,16 @@ function renderLive() {
     if (v < LO) need[k === "p" ? "up" : k] = 1;
     if (v > HI && k === "p") need.down = 1;
   });
-  const practice = meta.state === "splash", ev = meta.state === "playing" ? meta.event : "";
-  const meteor = meta.state === "playing" && meta.ek === "meteor";
+  const practice = meta.state === "splash", live_ = meta.state === "playing" || meta.trial, ev = live_ ? meta.event : "";
+  const meteor = live_ && meta.ek === "meteor";
   document.querySelectorAll(".pad button").forEach(b => b.classList.toggle("glow", meteor ? b.dataset.a === "s" : !!need[b.dataset.a]));
   const label = { w: "💧 Tap WATER", n: "🧪 Tap FOOD", up: "⬆️ Tap pH UP", down: "⬇️ Tap pH DOWN" };
   const first = ["w", "n", "up", "down"].find(k => need[k]);
   let t, alert = false;
-  if (practice) t = meta.ready ? "🚦 Get ready…" : "🧑‍🏫 Practice! Tap every button";
+  if (practice && meta.ready) t = "🚦 Get ready…";
   else if (ev) { t = ev; alert = true; }
   else if (first) t = label[first];
+  else if (practice) t = meta.trial ? "🧑‍🏫 Trial round: keep every bar green" : "🧑‍🏫 Read the screen. Trial starts soon";
   else t = "✅ All green! Plant is growing fast";
   $("hint").textContent = t;
   $("hint").classList.toggle("alert", alert);
