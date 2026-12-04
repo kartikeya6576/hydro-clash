@@ -121,7 +121,7 @@
       <div><i>☄️</i><span><b>Meteors</b>Tap Shield before they land.</span></div>
       <div><i>🔥</i><span><b>Heatwave</b>Water drains fast. Tap Water.</span></div>
     </div>
-    <div class="practice"><span id="pTxt">Practice: tap every button on your phone</span><div id="count">12</div><div class="chips" id="chips"></div></div>
+    <div class="practice"><span id="pTxt">15-second trial round starts in</span><div id="count">8</div></div>
   </section>
 
   <section id="game" class="screen">
@@ -140,7 +140,7 @@
 
 <div id="ctl">
   <button class="go" id="startBtn" data-ph="lobby">▶ Start game</button>
-  <button class="alt" id="skipBtn" data-ph="splash">⏭ Skip practice</button>
+  <button class="alt" id="skipBtn" data-ph="splash">⏭ Skip trial</button>
   <button class="stop" id="endBtn" data-ph="playing">⏹ End round</button>
   <button id="restartBtn" data-ph="playing results">🔁 Restart</button>
   <button class="alt" id="lobbyBtn" data-ph="splash playing results">↩ Lobby</button>
@@ -163,14 +163,14 @@ const firebaseConfig = {
 };
 const SLOTS = ["p1", "p2", "p3", "p4"];
 const COLORS = { p1: "#2563EB", p2: "#7C3AED", p3: "#B45309", p4: "#BE185D" };
-const ROUND = 60, PRACTICE = 12, LO = 35, HI = 75, MAXH = 100;
+const ROUND = 60, RULES = 8, TRIAL = 15, LO = 35, HI = 75, MAXH = 100;
 const TAP = { w: 12, n: 12, up: 12, down: -12 };
 const STAT = [["w", "💧"], ["n", "🧪"], ["p", "⚗️"]];
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 let db, room, code, players = {}, presence = {}, roster = {}, sim = {}, seen = {}, phase = "lobby";
-let serverOffset = 0, loop = null, endsAt = 0, splashAt = 0, readyAt = 0, ticks = 0, ev = null, nextEv = 10, lastEv = "", muted = false, practiced = {};
+let serverOffset = 0, loop = null, endsAt = 0, splashAt = 0, readyAt = 0, ticks = 0, ev = null, nextEv = 10, lastEv = "", muted = false, practiced = {}, stage = "", trialEnds = 0, fired = {};
 
 /* ---------- Sound ---------- */
 let audio = null;
@@ -208,6 +208,25 @@ const sfx = {
   shield: () => tone(500, .3, "sine", .2, 1200),
   win: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, .35, "triangle", .22, 0, i * .15))
 };
+
+
+/* ---------- Background music ---------- */
+const ARP = [523,659,784,659,587,740,880,740,494,587,740,587,523,659,784,1047], BASS = [131,147,110,123];
+let mTimer = null, mStep = 0, mNext = 0;
+function musicStart() { if (mTimer) return; mNext = ac().currentTime + .1; mStep = 0; mTimer = setInterval(musicSched, 100); }
+function musicStop() { clearInterval(mTimer); mTimer = null; }
+function musicSched() {
+  const a = ac();
+  if (muted) { mNext = a.currentTime; return; }
+  const fast = phase === "playing" && (endsAt - Date.now() - serverOffset) < 15000, d = fast ? .13 : .19;
+  while (mNext < a.currentTime + .3) {
+    const w = Math.max(0, mNext - a.currentTime);
+    tone(ARP[mStep % 16], d * 1.4, "triangle", .035, 0, w);
+    if (mStep % 4 === 0) tone(BASS[(mStep >> 2) % 4], d * 3.5, "sine", .07, 0, w);
+    if (fast && mStep % 2 === 0) tone(80, .08, "square", .03, 40, w);
+    mStep++; mNext += d;
+  }
+}
 
 /* ---------- Effects ---------- */
 const cv = $("fx"), cx = cv.getContext("2d");
@@ -263,28 +282,33 @@ function startSplash() {
   const on = online();
   if (!on.length) return;
   clearInterval(loop);
-  roster = {}; sim = {}; seen = {}; practiced = {}; ev = null; setFx(null); $("heat").style.opacity = 0;
+  roster = {}; sim = {}; seen = {}; practiced = {}; ev = null; fired = {}; stage = "rules"; setFx(null); $("heat").style.opacity = 0;
   on.forEach(s => { roster[s] = { uid: players[s].uid, name: players[s].name }; sim[s] = newSim(); });
   room.child("taps").remove(); room.child("results").remove();
-  setPhase("splash", { roster, ready: false, endsAt: null, event: null, ek: null });
-  $("chips").innerHTML = ""; $("count").textContent = PRACTICE; $("pTxt").textContent = "Practice: tap every button on your phone";
-  Object.keys(roster).forEach(s => {
-    const c = document.createElement("div");
-    c.className = "chip"; c.id = "chip-" + s; c.style.borderColor = COLORS[s]; c.textContent = roster[s].name + " 0/5";
-    $("chips").appendChild(c);
-  });
-  splashAt = Date.now() + PRACTICE * 1000; readyAt = 0;
-  show("rules");
+  setPhase("splash", { roster, ready: false, trial: false, endsAt: null, event: null, ek: null });
+  $("count").textContent = RULES; $("pTxt").textContent = "15-second trial round starts in";
+  splashAt = Date.now() + RULES * 1000;
+  show("rules"); musicStart();
   loop = setInterval(tick, 200);
 }
+function startTrial() {
+  stage = "trial"; fired = {}; ev = null; ticks = 0;
+  Object.keys(roster).forEach(s => { sim[s] = newSim(); });
+  trialEnds = Date.now() + TRIAL * 1000;
+  endsAt = Date.now() + serverOffset + TRIAL * 1000;
+  buildTowers(); show("game");
+  banner("🧑‍🏫 TRIAL ROUND: keep all 3 bars in the green!");
+  room.child("meta").update({ trial: true, ready: false, endsAt, event: null, ek: null });
+}
+function idleBanner() { return stage === "trial" ? "🧑‍🏫 TRIAL ROUND: keep all 3 bars in the green!" : "🌱 Keep all 3 bars in the green!"; }
 function newSim() { return { w: 55, n: 55, p: 55, pd: Math.random() < .5 ? -1 : 1, h: 0, st: 0 }; }
 
 function startRound() {
   Object.keys(roster).forEach(s => { sim[s] = newSim(); });
-  ev = null; nextEv = 10; ticks = 0; lastEv = "";
+  ev = null; nextEv = 10; ticks = 0; lastEv = ""; stage = "play"; setFx(null); $("heat").style.opacity = 0;
   endsAt = Date.now() + serverOffset + ROUND * 1000;
   buildTowers();
-  setPhase("playing", { ready: false, endsAt, event: null, ek: null });
+  setPhase("playing", { ready: false, trial: false, endsAt, event: null, ek: null });
   banner("🌱 Keep all 3 bars in the green!");
   show("game"); sfx.go();
 }
@@ -316,31 +340,43 @@ function endEvent() {
     hit.forEach(s => { sim[s].h = Math.max(0, sim[s].h - 10); const t = $("tower-" + s); t.classList.remove("hit"); void t.offsetWidth; t.classList.add("hit"); });
     if (hit.length) { sfx.boom(); banner("💥 Meteors hit " + hit.map(displayName).join(", ") + " (−10 cm)", true); }
     else { sfx.shield(); banner("🛡️ Everyone blocked the meteors!"); }
-    setTimeout(() => { if (phase === "playing" && !ev) banner("🌱 Keep all 3 bars in the green!"); }, 2500);
-  } else banner("🌱 Keep all 3 bars in the green!");
+    setTimeout(() => { if (!ev && (phase === "playing" || stage === "trial")) banner(idleBanner()); }, 2500);
+  } else banner(idleBanner());
   setFx(null); $("heat").style.opacity = 0;
-  nextEv = ROUND - (endsAt - Date.now() - serverOffset) / 1000 + 9 + Math.random() * 5;
+  if (phase === "playing") nextEv = ROUND - (endsAt - Date.now() - serverOffset) / 1000 + 9 + Math.random() * 5;
   ev = null; room.child("meta").update({ event: null, ek: null });
 }
 
 function tick() {
   const dt = .2, now = Date.now() + serverOffset;
   ticks++;
+  const trial = phase === "splash" && stage === "trial";
   if (phase === "splash") {
-    if (!readyAt) {
+    if (stage === "rules") {
       const r = Math.ceil((splashAt - Date.now()) / 1000);
       $("count").textContent = Math.max(r, 0);
-      if (r <= 0) { readyAt = Date.now() + 3000; $("pTxt").textContent = "Get ready…"; room.child("meta").update({ ready: true }); }
-    } else {
+      if (r <= 0) startTrial();
+    } else if (stage === "trial") {
+      const tl = (trialEnds - Date.now()) / 1000, el = TRIAL - tl;
+      $("timer").textContent = Math.max(0, Math.ceil(tl)); $("timer").classList.remove("low");
+      if (!ev && !fired.acid && el >= 3) { fired.acid = 1; trigger("acid"); }
+      else if (!ev && !fired.meteor && el >= 9 && fired.acid) { fired.meteor = 1; trigger("meteor"); }
+      else if (ev && Date.now() >= ev.until) endEvent();
+      if (tl <= 0) {
+        if (ev) endEvent();
+        stage = "ready"; readyAt = Date.now() + 3000; $("count").textContent = "";
+        room.child("meta").update({ ready: true, trial: false, endsAt: null });
+      }
+    } else if (stage === "ready") {
       const r = Math.ceil((readyAt - Date.now()) / 1000);
-      if (r > 0 && $("count").textContent != r) { $("count").textContent = r; sfx.beep(); }
+      if (r > 0 && $("timer").dataset.r != r) { $("timer").dataset.r = r; $("timer").textContent = r; banner("🚦 Real round starts… " + r); sfx.beep(); }
       if (r <= 0) { startRound(); return; }
     }
   }
-  const play = phase === "playing", left = (endsAt - now) / 1000;
+  const play = phase === "playing", active = play || trial, left = (endsAt - now) / 1000;
   const elapsed = ROUND - left;
   if (play) {
-    if (!ev && elapsed >= nextEv && left > 6) trigger(["acid", "heat", "meteor"].filter(k => k !== (ev && ev.k))[Math.floor(Math.random() * 3)]);
+    if (!ev && elapsed >= nextEv && left > 6) trigger(["acid", "heat", "meteor"][Math.floor(Math.random() * 3)]);
     else if (ev && Date.now() >= ev.until) endEvent();
     $("timer").textContent = Math.max(0, Math.ceil(left));
     $("timer").classList.toggle("low", left <= 10);
@@ -353,7 +389,7 @@ function tick() {
     if (Math.random() < .02) x.pd = -x.pd;
     x.p += (x.pd * 1.2 - (ev && ev.k === "acid" ? 7 : 0)) * dt;
     x.w = clamp(x.w, 0, 100); x.n = clamp(x.n, 0, 100); x.p = clamp(x.p, 0, 100);
-    if (play) {
+    if (active) {
       const good = [x.w, x.n, x.p].filter(v => v >= LO && v <= HI).length;
       x.st = good === 3 ? x.st + dt : 0;
       x.h = Math.min(MAXH, x.h + [0, .15, .8, 1.2][good] * (x.st >= 5 ? 1.3 : 1) * dt);
@@ -364,7 +400,8 @@ function tick() {
     Object.keys(roster).forEach(s => { const x = sim[s]; live[s] = { w: Math.round(x.w), n: Math.round(x.n), p: Math.round(x.p), h: Math.floor(x.h) }; });
     room.child("live").set(live);
   }
-  if (play) { renderTowers(); if (left <= 0) endRound(); }
+  if (active) renderTowers();
+  if (play && left <= 0) endRound();
 }
 
 function renderTowers() {
@@ -386,7 +423,7 @@ function renderTowers() {
 }
 
 function endRound() {
-  clearInterval(loop); ev = null; $("heat").style.opacity = 0;
+  clearInterval(loop); musicStop(); stage = ""; ev = null; $("heat").style.opacity = 0;
   const list = Object.keys(roster).map(s => ({ s, name: displayName(s), h: Math.floor(sim[s].h) })).sort((a, b) => b.h - a.h);
   const medals = ["🥇", "🥈", "🥉", "🌱"], results = {};
   $("ranking").innerHTML = "";
@@ -410,9 +447,9 @@ function endRound() {
 }
 
 function toLobby() {
-  clearInterval(loop); setFx(null); $("heat").style.opacity = 0; ev = null; roster = {};
+  clearInterval(loop); musicStop(); stage = ""; setFx(null); $("heat").style.opacity = 0; ev = null; roster = {};
   room.child("live").remove(); room.child("taps").remove();
-  setPhase("lobby", { roster: null, endsAt: null, event: null, ek: null, ready: false });
+  setPhase("lobby", { roster: null, endsAt: null, event: null, ek: null, ready: false, trial: false });
   show("lobby"); renderLobby();
 }
 
@@ -439,7 +476,7 @@ function onTaps(all) {
       x.w = clamp(x.w + d("w") * TAP.w, 0, 100);
       x.n = clamp(x.n + d("n") * TAP.n, 0, 100);
       x.p = clamp(x.p + d("up") * TAP.up + d("down") * TAP.down, 0, 100);
-      if (phase === "playing" && ev && ev.k === "meteor" && d("s") && !ev.shield[s]) { ev.shield[s] = true; sfx.shield(); }
+      if ((phase === "playing" || stage === "trial") && ev && ev.k === "meteor" && d("s") && !ev.shield[s]) { ev.shield[s] = true; sfx.shield(); }
       if (phase === "splash") {
         practiced[s] = practiced[s] || {};
         pressed.forEach(k => practiced[s][k] = 1);
@@ -447,7 +484,7 @@ function onTaps(all) {
         if (c) { c.textContent = roster[s].name + " " + n + "/5"; c.classList.toggle("done", n >= 5); }
       }
       if (pressed.length) sfx.tap();
-      if (phase === "playing" && pressed.some(k => k !== "s")) {
+      if ((phase === "playing" || stage === "trial") && pressed.some(k => k !== "s")) {
         const pop = document.createElement("div");
         pop.className = "pop-up";
         pop.textContent = { w: "💧", n: "🧪", up: "⬆️", down: "⬇️" }[pressed[0]] || "✨";
