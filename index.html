@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hydro-Clash Controller</title>
+<style>
+  :root{--bg:#EAF4EC;--line:#CFE0D3;--ink:#0B3D2E;--muted:#4C6B5D;--red:#C62828;--c:#047857;--lo:35;--hi:75}
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;overscroll-behavior:none}
+  body{font-family:"Baloo 2",system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--ink);touch-action:manipulation}
+  .screen{display:none;flex-direction:column;height:100vh;height:100dvh;padding:12px 14px calc(12px + env(safe-area-inset-bottom));gap:10px;overflow:auto}
+  .screen.active{display:flex}
+  .center{justify-content:center;text-align:center}
+  h1{font-size:32px;font-weight:800;text-align:center}
+  h2{font-size:32px;font-weight:800}
+  p{font-size:18px;color:var(--muted);font-weight:600;line-height:1.35}
+  input{font:700 22px system-ui,sans-serif;width:100%;padding:14px;border:2px solid var(--line);border-radius:14px;text-align:center;background:#fff;color:var(--ink)}
+  #codeInput{text-transform:uppercase;letter-spacing:.3em;font-size:34px}
+  .primary{font:800 22px system-ui,sans-serif;padding:18px;border:0;border-radius:14px;background:var(--ink);color:#fff}
+  .primary:active{transform:scale(.96)}
+  .primary:disabled{opacity:.5}
+  #error{color:var(--red);font-weight:800;min-height:1.4em;text-align:center}
+  .leave{font:700 16px system-ui,sans-serif;padding:8px 12px;border:2px solid var(--line);border-radius:10px;background:#fff;color:var(--muted)}
+  .badge{background:var(--c);color:#fff;border-radius:18px;padding:26px 16px}
+  .badge b{display:block;font-size:34px;overflow-wrap:anywhere}
+  .badge span{font-weight:700;font-size:18px}
+  header{background:#fff;border-top:7px solid var(--c);border-radius:14px;padding:6px 14px;display:flex;justify-content:space-between;align-items:center;gap:10px}
+  header b{font-size:22px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  header span{font-size:30px;font-weight:800;font-variant-numeric:tabular-nums}
+  .meters{display:grid;gap:6px;background:#fff;border-radius:14px;padding:10px 12px}
+  .m{display:grid;grid-template-columns:70px 1fr 28px;align-items:center;gap:8px;font-weight:800;font-size:17px}
+  .bar{height:20px;background:#E3ECE6;border-radius:10px;position:relative;overflow:hidden}
+  .zone{position:absolute;top:0;bottom:0;left:calc(var(--lo)*1%);width:calc((var(--hi) - var(--lo))*1%);background:#B9E8C9;border-left:3px solid #1B8A4B;border-right:3px solid #1B8A4B}
+  .fill{position:absolute;top:0;bottom:0;left:0;width:50%;background:#1B8A4B;opacity:.85;border-radius:10px;transition:width .35s,background .2s}
+  .m.bad .fill{background:var(--red)}
+  .m i{font-style:normal;text-align:center}
+  #hint{font-size:24px;font-weight:800;text-align:center;color:var(--ink);background:#fff;border-radius:14px;padding:8px;min-height:3.1rem;display:flex;align-items:center;justify-content:center;line-height:1.1}
+  #hint.alert{background:var(--red);color:#fff;animation:shake .4s infinite}
+  @keyframes shake{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
+  .pad{flex:1;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr .8fr;gap:10px;min-height:290px}
+  .pad button{font:800 22px "Baloo 2",system-ui,sans-serif;background:#fff;color:var(--ink);border:4px solid var(--line);border-radius:20px;display:flex;flex-direction:column;align-items:center;justify-content:center;touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;transition:transform .08s}
+  .pad button i{font-style:normal;font-size:46px;line-height:1}
+  .pad button.shield,.pad button.drain{flex-direction:row;gap:8px;font-size:20px}
+  .pad button.shield i,.pad button.drain i{font-size:34px}
+  .pad button.shield{background:#E6EEFB;border-color:#9DB8E8}
+  .pad button.drain{background:#E0F4F7;border-color:#8DD3DC}
+  .pad button.pressed{transform:scale(.94);background:#CFF3DC}
+  .pad button.glow{border-color:#F59E0B;background:#FFF4D6;animation:pulse .6s infinite alternate}
+  .pad button.tried{border-color:#1B8A4B}
+  @keyframes pulse{to{transform:scale(1.04);box-shadow:0 0 0 6px rgba(245,158,11,.4)}}
+  #mOverlay{position:fixed;inset:0;z-index:8;display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:rgba(198,40,40,.96);color:#fff;text-align:center;touch-action:manipulation;user-select:none;-webkit-user-select:none;animation:shake .4s infinite}
+  #mOverlay i{font-style:normal;font-size:30vmin;line-height:1}
+  #mOverlay b{font-size:11vmin;font-weight:800;line-height:1}
+  #mOverlay span{font-size:5vmin;font-weight:700;opacity:.9}
+  #mOverlay.ok{background:rgba(37,99,235,.96);animation:none}
+  #offline{position:fixed;top:0;left:0;right:0;background:var(--red);color:#fff;text-align:center;font-weight:700;padding:8px;display:none;z-index:9}
+</style>
+</head>
+<body>
+<div id="offline"></div>
+<div id="mOverlay"><i>🛡️</i><b>TAP TO SHIELD!</b><span>☄️ Meteors are coming. Tap anywhere!</span></div>
+
+<section id="join" class="screen center active">
+  <h1>🌱 Hydro-Clash</h1>
+  <p>Type the 4-letter code from the big screen</p>
+  <input id="codeInput" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CODE" aria-label="Room code">
+  <input id="nameInput" maxlength="12" autocomplete="off" placeholder="Your name (optional)" aria-label="Your name">
+  <button id="joinBtn" class="primary">Join Game</button>
+  <div id="error" role="alert"></div>
+</section>
+
+<section id="full" class="screen center">
+  <h2>🪴 Room full (4/4)</h2>
+  <p>Watch the big screen and join the next round.</p>
+  <button id="retryBtn" class="primary">Try again</button>
+</section>
+
+<section id="wait" class="screen center">
+  <div class="badge"><span id="waitSlot"></span><b id="waitName"></b></div>
+  <h2 id="waitTitle"></h2>
+  <p id="waitText"></p>
+  <button class="leave" id="leaveWait">Leave game</button>
+</section>
+
+<section id="play" class="screen">
+  <header><b id="playName"></b><span id="playTime"></span><button class="leave" id="leavePlay">Leave</button></header>
+  <div class="meters">
+    <div class="m" data-k="w"><i>💧 Water</i><div class="bar"><div class="zone"></div><div class="fill"></div></div><i class="st"></i></div>
+    <div class="m" data-k="n"><i>🧪 Food</i><div class="bar"><div class="zone"></div><div class="fill"></div></div><i class="st"></i></div>
+    <div class="m" data-k="p"><i>⚗️ pH</i><div class="bar"><div class="zone"></div><div class="fill"></div></div><i class="st"></i></div>
+  </div>
+  <div id="hint"></div>
+  <div class="pad">
+    <button data-a="w"><i>💧</i>Water</button>
+    <button data-a="n"><i>🧪</i>Food</button>
+    <button data-a="up"><i>⬆️</i>pH Up</button>
+    <button data-a="down"><i>⬇️</i>pH Down</button>
+    <button data-a="drain" class="drain"><i>🚰</i>Drain</button>
+    <button data-a="s" class="shield"><i>🛡️</i>Shield</button>
+  </div>
+</section>
+
+<script src="https://www.gstatic.com/firebasejs/13.3.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/13.3.0/firebase-database-compat.js"></script>
+<script>
+const firebaseConfig = {
+  apiKey: "AIzaSyAn4ar4r1d2FtUi-xRDsDBBGsw15YKDJtY",
+  authDomain: "hydroponic-26355.firebaseapp.com",
+  databaseURL: "https://hydroponic-26355-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "hydroponic-26355",
+  storageBucket: "hydroponic-26355.firebasestorage.app",
+  messagingSenderId: "98191156941",
+  appId: "1:98191156941:web:a20713ee1dd83fb1a52b84",
+  measurementId: "G-02TWER9108"
+};
+const SLOTS = ["p1", "p2", "p3", "p4"];
+const COLORS = { p1: "#2563EB", p2: "#7C3AED", p3: "#B45309", p4: "#BE185D" };
+const COLOR_NAMES = { p1: "Blue", p2: "Purple", p3: "Orange", p4: "Pink" };
+const LO = 35, HI = 75;
+const $ = id => document.getElementById(id);
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+};
+const uid = store.get("hydroUid") || "u" + Math.random().toString(36).slice(2, 12);
+store.set("hydroUid", uid);
+
+let db, room, slot = null, meta = {}, players = {}, results = {}, live = {}, serverOffset = 0, connected = false;
+let listeners = [], wakeLock = null, lastState = "", lastEvent = "", audio = null, shielded = false;
+
+function tone(f, d, type, v, to) {
+  try {
+    if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state === "suspended") audio.resume();
+    const t = audio.currentTime, o = audio.createOscillator(), g = audio.createGain();
+    o.type = type || "sine"; o.frequency.setValueAtTime(f, t);
+    if (to) o.frequency.exponentialRampToValueAtTime(to, t + d);
+    g.gain.setValueAtTime(v || .2, t); g.gain.exponentialRampToValueAtTime(.001, t + d);
+    o.connect(g); g.connect(audio.destination); o.start(t); o.stop(t + d);
+  } catch (e) {}
+}
+const SND = { drain: [700, 300], w: [520, 780], n: [620, 900], up: [500, 1000], down: [900, 450], s: [300, 700] };
+function show(id) { document.querySelectorAll(".screen").forEach(el => el.classList.toggle("active", el.id === id)); if (id !== "play") $("mOverlay").style.display = "none"; }
+function banner(msg) { const o = $("offline"); o.textContent = msg; o.style.display = msg ? "block" : "none"; }
+function listen(ref, fn) {
+  return new Promise((resolve, reject) => {
+    const cb = ref.on("value", s => { fn(s.val()); resolve(); }, reject);
+    listeners.push(() => ref.off("value", cb));
+  });
+}
+function leaveRoom() {
+  listeners.forEach(off => off()); listeners = [];
+  if (room) room.child("presence/" + uid).remove();
+  room = null; slot = null; meta = {}; players = {}; results = {}; live = {};
+}
+
+async function join(auto) {
+  const code = $("codeInput").value.trim().toUpperCase();
+  const name = $("nameInput").value.trim().slice(0, 12);
+  $("error").textContent = "";
+  if (!db) { $("error").textContent = "Game is not set up yet."; return; }
+  if (!/^[A-Z]{4}$/.test(code)) { $("error").textContent = "The code is 4 letters."; return; }
+  if (!connected) { $("error").textContent = "Still connecting. Try again in a moment."; return; }
+  $("joinBtn").disabled = true;
+  try {
+    leaveRoom();
+    const r = db.ref("rooms/" + code);
+    const mv = await r.child("meta").once("value");
+    if (!mv.exists()) { if (auto) { store.set("hydroRoom", ""); $("codeInput").value = ""; } else $("error").textContent = "No game with that code. Check the big screen."; return; }
+    if (auto && mv.val().hostOnline !== true) { store.set("hydroRoom", ""); $("codeInput").value = ""; return; }   // old game that is over
+    room = r;
+    await listen(r.child("players"), v => { players = v || {}; render(); });
+    let mine = null;
+    const res = await r.child("players").transaction(current => {
+      const list = current || {};
+      mine = SLOTS.find(s => list[s] && list[s].uid === uid) || SLOTS.find(s => !list[s]) || null;
+      if (!mine) return;
+      list[mine] = { uid, name: name || (list[mine] && list[mine].name) || "Player " + mine[1] };
+      return list;
+    }, undefined, false);
+    if (!res.committed || !mine) { leaveRoom(); show("full"); return; }
+    slot = mine;
+    players = res.snapshot.val() || {};
+    store.set("hydroRoom", code); store.set("hydroName", name);
+    announce();
+    await listen(r.child("meta"), v => { meta = v || {}; render(); });
+    await listen(r.child("results"), v => { results = v || {}; render(); });
+    await listen(r.child("live/" + slot), v => { live = v || {}; renderLive(); });
+    keepAwake();
+    render();
+  } catch (e) {
+    leaveRoom(); $("error").textContent = "Could not join: " + e.message; show("join");
+  } finally { $("joinBtn").disabled = false; }
+}
+function announce() {
+  if (!room || !slot) return;
+  const me = room.child("presence/" + uid);
+  me.onDisconnect().remove(); me.set(true);
+}
+
+function render() {
+  if (!room || !slot) return;
+  const me = players[slot];
+  if (!me || me.uid !== uid) {
+    leaveRoom();
+    $("error").textContent = "The host cleared your slot. Tap Join to play again.";
+    show("join"); return;
+  }
+  document.documentElement.style.setProperty("--c", COLORS[slot]);
+  $("waitSlot").textContent = "Player " + slot[1] + " · " + COLOR_NAMES[slot];
+  $("waitName").textContent = me.name;
+  $("playName").textContent = me.name;
+  banner(!connected ? "Reconnecting…" : meta.hostOnline === false ? "Waiting for the big screen…" : "");
+  const inRound = meta.roster && meta.roster[slot] && meta.roster[slot].uid === uid;
+  const wait = (t, x) => { $("waitTitle").textContent = t; $("waitText").textContent = x; show("wait"); };
+  if (meta.state === "lobby") wait("You're in! ✅", "Look for your name on the big screen.");
+  else if (!inRound) wait("You're next! 🌱", "A round is in progress. You'll play the next one.");
+  else if (meta.state === "splash" || meta.state === "playing") {
+    if (meta.state !== lastState) document.querySelectorAll(".pad button").forEach(b => b.classList.remove("tried"));
+    const ev = meta.state === "playing" || meta.trial ? meta.event || "" : "";
+    if (ev !== lastEvent) shielded = false;
+    if (ev && ev !== lastEvent) {
+      if (navigator.vibrate) navigator.vibrate([150, 80, 150]);
+      meta.ek === "meteor" ? tone(900, .6, "sawtooth", .2, 300) : tone(200, .5, "sawtooth", .15, 120);
+    }
+    lastEvent = ev;
+    show("play"); renderLive(); updateClock();
+  } else if (meta.state === "results") {
+    const r = results[slot];
+    const place = r ? ["1st 🥇", "2nd 🥈", "3rd 🥉", "4th 🌱"][r.rank - 1] : "";
+    wait(r ? "You placed " + place : "Time's up!", r ? "Your plant reached " + r.height + " cm. Stay here to play again." : "");
+  }
+  lastState = meta.state;
+}
+
+// Show this player's bars and make the right button glow
+function renderLive() {
+  if (!room || !slot || !$("play").classList.contains("active")) return;
+  const need = {};
+  document.querySelectorAll(".m").forEach(m => {
+    const k = m.dataset.k, v = live[k] == null ? 55 : live[k];
+    m.querySelector(".fill").style.width = Math.max(4, v) + "%";
+    const ok = v >= LO && v <= HI;
+    m.classList.toggle("bad", !ok);
+    m.querySelector(".st").textContent = ok ? "✅" : v < LO ? "⬇️" : "⬆️";
+    if (v < LO) need[k === "p" ? "up" : k] = 1;
+    if (v > HI && k === "p") need.down = 1;
+    if (v > HI && k === "w") need.drain = 1;
+  });
+  const practice = meta.state === "splash", live_ = meta.state === "playing" || meta.trial, ev = live_ ? meta.event : "";
+  const meteor = live_ && meta.ek === "meteor";
+  const o = $("mOverlay");
+  o.style.display = meteor ? "flex" : "none";
+  o.classList.toggle("ok", shielded);
+  o.querySelector("i").textContent = shielded ? "✅" : "🛡️";
+  o.querySelector("b").textContent = shielded ? "SHIELDED!" : "TAP TO SHIELD!";
+  o.querySelector("span").textContent = shielded ? "Great job! Wait for the meteors to pass." : "☄️ Meteors are coming. Tap anywhere!";
+  document.querySelectorAll(".pad button").forEach(b => b.classList.toggle("glow", meteor ? b.dataset.a === "s" : !!need[b.dataset.a]));
+  const label = { w: "💧 Tap WATER", n: "🧪 Tap FOOD", up: "⬆️ Tap pH UP", down: "⬇️ Tap pH DOWN", drain: "🚰 Tap DRAIN" };
+  const first = ["w", "n", "up", "down", "drain"].find(k => need[k]);
+  let t, alert = false;
+  if (practice && meta.ready) t = "🚦 Get ready…";
+  else if (ev) { t = ev; alert = true; }
+  else if (first) t = label[first];
+  else if (practice) t = meta.trial ? "🧑‍🏫 Trial round: keep every bar green" : "🧑‍🏫 Read the screen. Trial starts soon";
+  else t = "✅ All green! Plant is growing fast";
+  $("hint").textContent = t;
+  $("hint").classList.toggle("alert", alert);
+}
+function updateClock() {
+  if (!meta.endsAt) return;
+  const left = Math.max(0, Math.ceil((meta.endsAt - (Date.now() + serverOffset)) / 1000));
+  $("playTime").textContent = left + "s";
+}
+setInterval(updateClock, 250);
+
+function tap(btn) {
+  btn.classList.add("pressed");
+  clearTimeout(btn._t); btn._t = setTimeout(() => btn.classList.remove("pressed"), 120);
+  if (navigator.vibrate) navigator.vibrate(15);
+  const s = SND[btn.dataset.a]; tone(s[0], .12, "triangle", .22, s[1]);
+  if (meta.state === "splash") btn.classList.add("tried");
+  if (room && slot && (meta.state === "playing" || meta.state === "splash")) {
+    room.child("taps/" + slot + "/" + btn.dataset.a).set(firebase.database.ServerValue.increment(1))
+      .catch(e => banner("⚠️ Tap not sent: " + e.message));
+  }
+}
+document.querySelectorAll(".pad button").forEach(btn => {
+  btn.addEventListener("pointerdown", e => { e.preventDefault(); tap(btn); });
+  btn.addEventListener("click", e => { if (e.detail === 0) tap(btn); });
+  btn.addEventListener("contextmenu", e => e.preventDefault());
+});
+async function keepAwake() { try { if (navigator.wakeLock) wakeLock = await navigator.wakeLock.request("screen"); } catch (e) {} }
+document.addEventListener("visibilitychange", () => { if (!document.hidden && slot) keepAwake(); });
+function leaveGame() {
+  if (room && slot && players[slot] && players[slot].uid === uid) room.child("players/" + slot).remove();
+  leaveRoom();
+  store.set("hydroRoom", "");
+  $("codeInput").value = ""; $("error").textContent = "";
+  banner(""); show("join");
+}
+$("mOverlay").addEventListener("pointerdown", e => {
+  e.preventDefault();
+  if (!shielded) { shielded = true; tap(document.querySelector('.pad button[data-a="s"]')); renderLive(); }
+});
+$("leaveWait").onclick = leaveGame;
+$("leavePlay").onclick = () => { if (confirm("Leave the game?")) leaveGame(); };
+$("codeInput").addEventListener("focus", e => e.target.select());
+$("joinBtn").onclick = () => join();
+$("retryBtn").onclick = () => { show("join"); join(); };
+[$("codeInput"), $("nameInput")].forEach(i => i.addEventListener("keydown", e => { if (e.key === "Enter") join(); }));
+
+(function init() {
+  const fromLink = (new URLSearchParams(location.search).get("room") || "").toUpperCase().slice(0, 4);
+  $("codeInput").value = fromLink || store.get("hydroRoom") || "";
+  $("nameInput").value = store.get("hydroName") || "";
+  if (typeof firebase === "undefined") { $("error").textContent = "Could not load the game. Check your internet and refresh."; return; }
+  firebase.initializeApp(firebaseConfig);
+  db = firebase.database();
+  db.ref(".info/serverTimeOffset").on("value", s => { serverOffset = s.val() || 0; });
+  let autoTried = false;
+  db.ref(".info/connected").on("value", s => {
+    connected = s.val() === true;
+    if (connected) {
+      announce();
+      const code = $("codeInput").value;
+      if (!autoTried && code && code === store.get("hydroRoom")) join(true);
+      autoTried = true;
+    }
+    render();
+  });
+})();
+</script>
+</body>
+</html>
